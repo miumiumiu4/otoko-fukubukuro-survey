@@ -1,3 +1,30 @@
+/*
+ * 控えメールの送りすぎ防止。
+ * 悪い人が他人のアドレスを入れて送信をくり返すと、このメールが迷惑メールの踏み台になる。
+ * そこで CacheService（短い時間だけ覚える場所）に「この宛先に送った」と覚えておき、
+ * 同じ宛先には COPY_MAIL_INTERVAL_SEC 秒（1時間）に1回までしか送らない。
+ * 覚えるのは宛先そのものではなく、ハッシュ（respondentIdFor_ と同じ形）にする。
+ */
+var COPY_MAIL_INTERVAL_SEC = 3600;
+
+function copyMailCacheKey_(email) {
+  return 'copymail:' + respondentIdFor_(email);
+}
+
+/** この宛先に今送ってよいか。よければ「送った」と先に記録して true を返す（同時に2回来ても1回だけ通す） */
+function reserveCopyMail_(email) {
+  var cache = CacheService.getScriptCache();
+  var key = copyMailCacheKey_(email);
+  if (cache.get(key)) return false;
+  cache.put(key, '1', COPY_MAIL_INTERVAL_SEC);
+  return true;
+}
+
+/** 送るのに失敗したときは記録を消して、次の回答で送れるようにする */
+function releaseCopyMail_(email) {
+  CacheService.getScriptCache().remove(copyMailCacheKey_(email));
+}
+
 /** 回答者に回答内容のコピーをメールで送る */
 function sendCopyMail_(email, name, survey, answers) {
   var esc = function (s) {

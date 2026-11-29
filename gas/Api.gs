@@ -144,11 +144,18 @@ function apiSubmit_(p) {
     answers.push({ question_id: q.question_id, meaning_label: q.meaning_label, answer: v, text: q.text });
   });
 
+  // 人には見えない入力欄（ハニーポット）。ここが埋まっているのは機械による送信なので、控えメールは送らない
+  var isBot = String(p.hp || '').trim() !== '';
+
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   var responseId = newId_('r');
   var respondentId = '';
+  var mailReserved = false;
   try {
+    // 同じ宛先への控えメールは1時間に1回まで（ロックの中で確かめて、同時の送信でも1回だけにする）
+    // CacheService が使えないときは、回答の保存は続けて、メールだけ送らない
+    if (email && !isBot) { try { mailReserved = reserveCopyMail_(email); } catch (e1) { console.error(e1); } }
     var now = nowIso_();
     if (email) {
       respondentId = respondentIdFor_(email);
@@ -168,13 +175,20 @@ function apiSubmit_(p) {
     append_('Answers', answers.map(function (a) {
       return { response_id: responseId, question_id: a.question_id, meaning_label: a.meaning_label, answer: a.answer };
     }));
+  } catch (err) {
+    // 保存に失敗したらメールも送らないので、「送った」の記録を戻す
+    if (mailReserved) { try { releaseCopyMail_(email); } catch (e2) { console.error(e2); } }
+    throw err;
   } finally {
     lock.releaseLock();
   }
 
   var mailed = false;
-  if (email) {
-    try { sendCopyMail_(email, name, survey, answers); mailed = true; } catch (err) { console.error(err); }
+  if (mailReserved) {
+    try { sendCopyMail_(email, name, survey, answers); mailed = true; } catch (err) {
+      console.error(err);
+      try { releaseCopyMail_(email); } catch (e2) { console.error(e2); }
+    }
   }
   return { response_id: responseId, mailed: mailed };
 }

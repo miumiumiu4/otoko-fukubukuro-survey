@@ -226,3 +226,6 @@ details.more summary::-webkit-details-marker { display: none; }
   .admin-head .tabs button { white-space: nowrap; padding: 8px 10px; }
   .admin-main { padding-top: 14px; }
 }
+
+/* ハニーポット：人には見えない入力欄（display:none だと機械に見抜かれやすいので画面の外に出す） */
+.hp-field { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }

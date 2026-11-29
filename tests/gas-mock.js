@@ -31,6 +31,17 @@ function createGas() {
   };
   const props = {};
   const mails = [];
+  // CacheService の偽物。clock.now（秒）を進めると、期限切れの値は消える
+  const clock = { now: 0 };
+  const cacheData = {};
+  const cacheCtl = { broken: false };
+  const scriptCache = {
+    get: k => { if (cacheCtl.broken) throw new Error('cache down'); const e = cacheData[k]; return e && e.exp > clock.now ? e.v : null; },
+    put: (k, v, sec = 600) => { if (cacheCtl.broken) throw new Error('cache down'); cacheData[k] = { v: String(v), exp: clock.now + sec }; },
+    remove: k => { delete cacheData[k]; }
+  };
+  // MailApp の偽物。mailCtl.fail を true にすると送信で例外を投げる（実際には何も送らない）
+  const mailCtl = { fail: false };
   let claudeCalls = [];
   const ctx = {
     console,
@@ -43,7 +54,8 @@ function createGas() {
     },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ContentService: { createTextOutput: s => ({ s, setMimeType() { return JSON.parse(s); } }), MimeType: { JSON: 'json' } },
-    MailApp: { sendEmail: m => mails.push(m) },
+    MailApp: { sendEmail: m => { if (mailCtl.fail) throw new Error('mail failed'); mails.push(m); } },
+    CacheService: { getScriptCache: () => scriptCache },
     ScriptApp: { getProjectTriggers: () => [], newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create() {} }) }) }) },
     UrlFetchApp: {
       fetch: (url, opt) => {
@@ -61,7 +73,7 @@ function createGas() {
   const dir = path.join(__dirname, '..', 'gas');
   for (const f of ['Db.gs', 'Keys.gs', 'Api.gs', 'Snapshot.gs', 'Ai.gs', 'Mail.gs', 'Setup.gs']) vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f });
   const post = body => ctx.doPost({ postData: { contents: JSON.stringify(body) } });
-  return { ctx, post, props, sheets, mails, get claudeCalls() { return claudeCalls; } };
+  return { ctx, post, props, sheets, mails, clock, cacheData, cacheCtl, mailCtl, get claudeCalls() { return claudeCalls; } };
 }
 
 module.exports = { createGas };

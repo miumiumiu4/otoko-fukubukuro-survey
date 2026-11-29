@@ -114,6 +114,11 @@
     var draft = loadDraft();
     var errBox = h('p', { class: 'form-error', hidden: true });
     var submit = h('button', { type: 'submit', class: 'btn primary block', text: '回答を送信する' });
+    // 人には見えない入力欄（ハニーポット）。機械が全部の欄を埋めると、ここも埋まるので見分けられる
+    var hp = h('input', { type: 'text', name: 'hp_website', id: 'hp_website', tabindex: '-1', autocomplete: 'off', value: '' });
+    var hpBox = h('div', { class: 'hp-field', 'aria-hidden': 'true' }, [
+      h('label', { for: 'hp_website', text: 'この欄は空のままにしてください' }), hp
+    ]);
     var form = h('form', { novalidate: true }, [
       survey.description ? h('p', { class: 'desc' }, linkify(survey.description)) : null
     ].concat(survey.questions.map(function (q, i) {
@@ -127,7 +132,7 @@
         inputFor(q, draft[q.question_id]),
         h('div', { class: 'err', hidden: true })
       ]);
-    })).concat([errBox, submit]));
+    })).concat([hpBox, errBox, submit]));
 
     form.addEventListener('input', function (e) {
       saveDraft(readValues(form));
@@ -145,7 +150,7 @@
       submit.disabled = true;
       submit.textContent = '送信中…';
       try {
-        var r = await api.call('submit', { survey_id: survey.survey_id, answers: values });
+        var r = await api.call('submit', { survey_id: survey.survey_id, answers: values, hp: hp.value });
         clearDraft();
         renderThanks(r.mailed);
       } catch (err) {
