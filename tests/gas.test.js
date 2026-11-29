@@ -50,8 +50,10 @@ assert.strictEqual(post({ action: 'submit', survey_id: sid, answers: badChoice }
 let s1 = post({ action: 'submit', survey_id: sid, answers });
 assert.ok(s1.ok && s1.data.mailed, JSON.stringify(s1));
 const answers2 = Object.assign({}, answers, { [byLabel.email]: 'taro@example.com', [byLabel.pain]: '=HYPERLINK("x")' });
-assert.ok(post({ action: 'submit', survey_id: sid, answers: answers2 }).ok);
-assert.strictEqual(mails.length, 2);
+const s2 = post({ action: 'submit', survey_id: sid, answers: answers2 });
+assert.ok(s2.ok);
+assert.strictEqual(s2.data.mailed, false, '同じ宛先への控えメールは1時間に1回まで');
+assert.strictEqual(mails.length, 1);
 assert.strictEqual(mails[0].to, 'taro@example.com');
 const people = post({ action: 'listRespondents', adminKey }).data;
 assert.strictEqual(people.length, 1, '同じメールは同一人物');

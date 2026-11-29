@@ -404,11 +404,18 @@ function apiSubmit_(p) {
     answers.push({ question_id: q.question_id, meaning_label: q.meaning_label, answer: v, text: q.text });
   });
 
+  // 人には見えない入力欄（ハニーポット）。ここが埋まっているのは機械による送信なので、控えメールは送らない
+  var isBot = String(p.hp || '').trim() !== '';
+
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   var responseId = newId_('r');
   var respondentId = '';
+  var mailReserved = false;
   try {
+    // 同じ宛先への控えメールは1時間に1回まで（ロックの中で確かめて、同時の送信でも1回だけにする）
+    // CacheService が使えないときは、回答の保存は続けて、メールだけ送らない
+    if (email && !isBot) { try { mailReserved = reserveCopyMail_(email); } catch (e1) { console.error(e1); } }
     var now = nowIso_();
     if (email) {
       respondentId = respondentIdFor_(email);
@@ -428,13 +435,20 @@ function apiSubmit_(p) {
     append_('Answers', answers.map(function (a) {
       return { response_id: responseId, question_id: a.question_id, meaning_label: a.meaning_label, answer: a.answer };
     }));
+  } catch (err) {
+    // 保存に失敗したらメールも送らないので、「送った」の記録を戻す
+    if (mailReserved) { try { releaseCopyMail_(email); } catch (e2) { console.error(e2); } }
+    throw err;
   } finally {
     lock.releaseLock();
   }
 
   var mailed = false;
-  if (email) {
-    try { sendCopyMail_(email, name, survey, answers); mailed = true; } catch (err) { console.error(err); }
+  if (mailReserved) {
+    try { sendCopyMail_(email, name, survey, answers); mailed = true; } catch (err) {
+      console.error(err);
+      try { releaseCopyMail_(email); } catch (e2) { console.error(e2); }
+    }
   }
   return { response_id: responseId, mailed: mailed };
 }
@@ -781,6 +795,33 @@ function analyzePendingTrigger() {
 }
 
 // ===== Mail.gs =====
+/*
+ * 控えメールの送りすぎ防止。
+ * 悪い人が他人のアドレスを入れて送信をくり返すと、このメールが迷惑メールの踏み台になる。
+ * そこで CacheService（短い時間だけ覚える場所）に「この宛先に送った」と覚えておき、
+ * 同じ宛先には COPY_MAIL_INTERVAL_SEC 秒（1時間）に1回までしか送らない。
+ * 覚えるのは宛先そのものではなく、ハッシュ（respondentIdFor_ と同じ形）にする。
+ */
+var COPY_MAIL_INTERVAL_SEC = 3600;
+
+function copyMailCacheKey_(email) {
+  return 'copymail:' + respondentIdFor_(email);
+}
+
+/** この宛先に今送ってよいか。よければ「送った」と先に記録して true を返す（同時に2回来ても1回だけ通す） */
+function reserveCopyMail_(email) {
+  var cache = CacheService.getScriptCache();
+  var key = copyMailCacheKey_(email);
+  if (cache.get(key)) return false;
+  cache.put(key, '1', COPY_MAIL_INTERVAL_SEC);
+  return true;
+}
+
+/** 送るのに失敗したときは記録を消して、次の回答で送れるようにする */
+function releaseCopyMail_(email) {
+  CacheService.getScriptCache().remove(copyMailCacheKey_(email));
+}
+
 /** 回答者に回答内容のコピーをメールで送る */
 function sendCopyMail_(email, name, survey, answers) {
   var esc = function (s) {
